@@ -1,0 +1,7 @@
+.DS_Store
+web/node_modules/
+web/app.debug.js
+web/app.debug.js.map
+web/test/*.png
+web/test/*.zip
+web/test/custom.svg
