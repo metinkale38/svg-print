@@ -584,7 +584,7 @@ function updateSourceMeta() {
   if (analysis) {
     const b = analysis.bounds;
     html += ` · ${analysis.elementCount} Elemente<br>`;
-    html += `Modell ${formatMm(b.width)} × ${formatMm(b.height)} mm`;
+    html += `Modell ${formatMm(b.width)} × ${formatMm(b.height)}`;
   }
   $("#sourceMeta").innerHTML = html;
 }
@@ -658,7 +658,7 @@ function renderPartList() {
     const meta = document.createElement("div");
     meta.className = "part-meta";
     const g = part.geometryBounds;
-    meta.textContent = `${part.pieces.length} Teile · ${formatMm(g.width)} × ${formatMm(g.height)} mm`;
+    meta.textContent = `${part.pieces.length} Teile · ${formatMm(g.width)} × ${formatMm(g.height)}`;
     main.appendChild(name);
     main.appendChild(meta);
 
