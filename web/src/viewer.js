@@ -207,11 +207,14 @@ export class Viewer {
     }
     // Drucklage: alle Teile flach auf das Druckbett legen (+90° um X).
     // Aus der Zeichenebene X/Y wird die Druckbett-Ebene, Z wird zur Höhe.
-    const rot = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    // Die Baseplatte wird umgekehrt (-90°) gedreht, damit die Platte unten
+    // aufliegt und die Führungsschiene nach oben zeigt.
+    const rotUp = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    const rotBase = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
     const box = new THREE.Box3();
     for (const pg of pieces) {
       box.setFromBufferAttribute(pg.mesh.geometry.getAttribute("position"));
-      pg.printBox = box.clone().applyMatrix4(rot);
+      pg.printBox = box.clone().applyMatrix4(pg.kind === "base" ? rotBase : rotUp);
       pg.printW = pg.printBox.max.x - pg.printBox.min.x;
       pg.printD = pg.printBox.max.z - pg.printBox.min.z;
       pg.printH = pg.printBox.max.y - pg.printBox.min.y;
@@ -326,7 +329,7 @@ export class Viewer {
       // Darstellung ausgeblendet wurde – sonst wäre die Einzelansicht leer.
       pg.holder.visible = (isSolo || !!visibleKinds[pg.kind]) && !this.hiddenParts.has(pg.partIndex) && soloOk;
       if (mode === "print" && pg.layout) {
-        pg.holder.rotation.x = Math.PI / 2;
+        pg.holder.rotation.x = pg.kind === "base" ? -Math.PI / 2 : Math.PI / 2;
         pg.holder.position.set(pg.layout.dx, pg.layout.dy, pg.layout.dz);
       } else {
         pg.holder.rotation.x = 0;
