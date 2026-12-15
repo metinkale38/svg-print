@@ -1005,6 +1005,12 @@ function configWarnings(c) {
   if (c.frameScrews && c.frameScrewZ > c.plateThickness) {
     out.push("Rahmenschrauben liegen über der Baseplatte (Z größer als Plattendicke).");
   }
+  if (c.baseEnabled && c.ledRailEnabled && c.frameEnabled && c.plateThickness + c.ledRailHeight >= c.frameHeight) {
+    out.push("Führungsschiene ragt über den Rahmen hinaus (Plattendicke + Schienenhöhe ≥ Rahmenhöhe).");
+  }
+  if (c.baseEnabled && c.ledRailEnabled && c.ribsEnabled && c.ribZ0 < c.plateThickness + c.ledRailHeight) {
+    out.push("Rahmenlaschen beginnen innerhalb der Führungsschiene (Lasche Z von < Plattendicke + Schienenhöhe).");
+  }
   if (c.drainEnabled && c.drainZ > 0 && c.drainZ >= c.frameHeight) {
     out.push("Entwässerungsbohrung liegt außerhalb der Rahmenhöhe.");
   }

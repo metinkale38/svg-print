@@ -78,6 +78,11 @@ async function buildPart(part, cfg, index, onProgress) {
   }
   const plateShapes = shapesFromPaths(plate);
   const plateBounds = plate.length ? bbox(plate) : null;
+  const railWidth = Math.max(0, cfg.ledRailWidth ?? 6);
+  const railHeight = Math.max(0, cfg.ledRailHeight ?? 7);
+  const railBand = cfg.baseEnabled && cfg.ledRailEnabled && railWidth > 0 && railHeight > 0 && plate.length
+    ? makeRailBand(plate, railWidth)
+    : [];
 
   const cable = cfg.baseEnabled && cfg.cableEnabled ? findCable(plate, cfg) : null;
   const screwCountBase = cfg.wallScrewCount > 0
@@ -248,6 +253,17 @@ async function buildPart(part, cfg, index, onProgress) {
         }
         geo = subtractCylinders(geo, tools);
       }
+      // Führungsschiene: nur auf dem jeweiligen Base-Stück, damit sie bei
+      // geteilten Platten nicht über die Schnittfugen hinwegläuft.
+      if (railBand.length) {
+        let rail = intersect(railBand, paths);
+        if (rail.length && holeUnion.length) rail = difference(rail, holeUnion);
+        if (rail.length) {
+          const railGeo = extrudePaths(rail, railHeight, cfg.plateThickness);
+          const merged = mergeGeometriesSafe([geo, railGeo].filter(Boolean));
+          if (merged) geo = merged;
+        }
+      }
       const suffix = basePieces2d.length > 1 ? `_${i + 1}` : "";
       pieces.push(makePiece(`Baseplatte${suffix}`, "base", geo, part, cfg));
       baseCount++;
@@ -385,6 +401,15 @@ function alphaLabel(index) {
     i = Math.floor(i / 26);
   }
   return out;
+}
+
+// --- Führungsschiene Baseplatte -----------------------------------------
+
+function makeRailBand(plate, width) {
+  const inner = offset(plate, -width);
+  if (!inner.length) return clean(plate);
+  const band = difference(plate, inner);
+  return band.length ? band : [];
 }
 
 function makePiece(name, kind, geometry, part, cfg) {

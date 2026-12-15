@@ -25,6 +25,17 @@ check("Loch-SVG: 225x100 mm (Gesamthöhe 100)", Math.abs(a.bounds.width - 225) <
 let m = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100 }));
 check("Loch-SVG: 3 Teile", m.parts[0].pieces.length === 3);
 check("Loch-SVG: Oberplatte vorhanden", m.parts[0].pieces.some(p => p.kind === "top"));
+check("Führungsschiene: Default 6x7 mm", DEFAULTS.ledRailWidth === 6 && DEFAULTS.ledRailHeight === 7 && DEFAULTS.ledRailEnabled === true);
+const baseDefault = m.parts[0].pieces.find(p => p.kind === "base");
+check("Führungsschiene: Base wächst um 7 mm (Z 0..17)", Math.abs(baseDefault.geometry.boundingBox.min.z) < 0.01 && Math.abs(baseDefault.geometry.boundingBox.max.z - 17) < 0.01, `${baseDefault.geometry.boundingBox.min.z}..${baseDefault.geometry.boundingBox.max.z}`);
+let mNoRail = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100, ledRailEnabled: false }));
+const baseNoRail = mNoRail.parts[0].pieces.find(p => p.kind === "base");
+check("Führungsschiene: deaktiviert Z 0..10", Math.abs(baseNoRail.geometry.boundingBox.max.z - 10) < 0.01, String(baseNoRail.geometry.boundingBox.max.z));
+const bbA = baseDefault.geometry.boundingBox, bbB = baseNoRail.geometry.boundingBox;
+check("Führungsschiene: Grundriss kompatibel zum Rahmen", Math.abs(bbA.min.x - bbB.min.x) < 0.01 && Math.abs(bbA.max.x - bbB.max.x) < 0.01 && Math.abs(bbA.min.y - bbB.min.y) < 0.01 && Math.abs(bbA.max.y - bbB.max.y) < 0.01);
+let mCustomRail = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100, ledRailWidth: 4, ledRailHeight: 3 }));
+const baseCustom = mCustomRail.parts[0].pieces.find(p => p.kind === "base");
+check("Führungsschiene: konfigurierbare Höhe (Z 0..13)", Math.abs(baseCustom.geometry.boundingBox.max.z - 13) < 0.01, String(baseCustom.geometry.boundingBox.max.z));
 
 // 2. Transformationen + use + Kreis + arc
 const transformSvg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 300 200">

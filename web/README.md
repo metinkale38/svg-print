@@ -25,7 +25,9 @@ ZIP-Erzeugung sind in `app.js` gebündelt.
   oder freier Faktor.
 - **Rahmen:** Wandstärke, Höhe, Entwässerungsbohrungen (immer am tiefsten
   Punkt der Unterkante), Rahmenschrauben.
-- **Baseplatte:** Dicke, Einzug, Kabeldurchführung, Wandbefestigungslöcher.
+- **Baseplatte:** Dicke, Einzug, Kabeldurchführung, Wandbefestigungslöcher,
+  optionale umlaufende Führungsschiene für LED-/Neonstreifen (Breite/Höhe
+  konfigurierbar, Standard 6 × 7 mm; die Plattendicke wächst um die Schienenhöhe).
 - **Oberplatte:** Dicke, Überstand, Einsteckwand (Höhe/Stärke), optional
   transparente Darstellung (Standard: geschlossen).
 - **Druckteilung:** automatische Teilung von Rahmen und Baseplatte auf das
@@ -74,6 +76,7 @@ Tastatur: `Strg/Cmd+O` = SVG öffnen, `F` = einpassen, `Esc` = Dialoge schließe
 | Referenzhöhe „I“ | 125,163 mm |
 | Wandstärke / Rahmenhöhe | 1,2 mm / 80 mm |
 | Baseplatte / Einzug | 10 mm / 1,4 mm |
+| Führungsschiene (LED/Neon) | 6 mm breit / 7 mm hoch |
 | Kabel / Abstand von oben | 5 mm / 10 mm |
 | Rahmenschrauben | 3,2 mm Durchgang / 2,5 mm Pilot, Z = 5 mm |
 | Oberplatte / Einsteckwand | 1 mm / 4 mm hoch, 1,2 mm stark |

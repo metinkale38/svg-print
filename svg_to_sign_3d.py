@@ -12,6 +12,8 @@ Fuer jedes sichtbare Buchstaben-/Logo-Element werden erzeugt:
     verkleinert, mit 5-mm-Kabeldurchfuehrung 10 mm unterhalb der Oberkante
     und 2/4/6 Wandbefestigungsloechern (3 mm), je nach Breite. Bei schmalen,
     hohen Buchstaben werden die Wandloecher moeglichst mittig gesetzt.
+    Optional umlaufende Fuehrungsschiene fuer LED-/Neonstreifen am Rand
+    (Standard 6 mm breit, 7 mm hoch; die Plattendicke waechst entsprechend).
   * Rahmen-Baseplatte-Schrauben: seitliche 3-mm-Schrauben (3.2 mm Durchgang
     im Rahmen, 2.5 mm Pilotloch in der Baseplatte) bei Z=5 mm.
   * Oberplatte: ohne Ueberstand, 1 mm dick, mit 4 mm hoher Einsteckwand
@@ -62,6 +64,9 @@ WALL_THICKNESS = 1.2
 FRAME_HEIGHT = 80.0
 PLATE_THICKNESS = 10.0
 PLATE_OFFSET = 1.2 + 0.2
+LED_RAIL_ENABLED = True
+LED_RAIL_WIDTH = 6.0
+LED_RAIL_HEIGHT = 7.0
 DRAIN_DIAMETER = 3.0
 CABLE_DIAMETER = 5.0
 CABLE_FROM_TOP = 10.0
@@ -966,15 +971,44 @@ def make_plate_footprint(poly):
     return plate
 
 
+def make_rail_footprint(plate, width):
+    inner = plate.buffer(-width, join_style=2, mitre_limit=8.0)
+    if inner.is_empty:
+        return shapely.make_valid(plate)
+    band = plate.difference(inner)
+    band = shapely.make_valid(band)
+    return band
+
+
+def _attach_rail(base, rail_poly):
+    if not LED_RAIL_ENABLED or LED_RAIL_WIDTH <= 0 or LED_RAIL_HEIGHT <= 0:
+        return base
+    if rail_poly is None or rail_poly.is_empty or rail_poly.area <= 1e-6:
+        return base
+    rail = extrude_components(rail_poly, LED_RAIL_HEIGHT, z0=PLATE_THICKNESS)
+    if rail is None:
+        return base
+    try:
+        return base.union(rail)
+    except Exception as exc:
+        print(f"  Warnung: Fuehrungsschienen-Union fehlgeschlagen ({exc})")
+        return trimesh.util.concatenate([base, rail])
+
+
 def build_baseplate(plate, cable_center, screws):
     disks = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
     for p in screws:
         disks.append(Point(p).buffer(SCREW_DIAMETER / 2.0, resolution=24))
-    cut = plate.difference(unary_union(disks))
+    cut_union = unary_union(disks)
+    cut = plate.difference(cut_union)
     cut = shapely.make_valid(cut)
     base = extrude_components(cut, PLATE_THICKNESS, z0=0.0)
     if base is None:
         raise RuntimeError("Baseplatte konnte nicht extrudiert werden")
+    if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+        rail = make_rail_footprint(plate, LED_RAIL_WIDTH).difference(cut_union)
+        rail = shapely.make_valid(rail)
+        base = _attach_rail(base, rail)
     base = clean_mesh(base)
     return base
 
@@ -1334,6 +1368,11 @@ def process_large_part(name, poly, outdir, drain_z):
     avoid.extend(Point(x, y).buffer(SCREW_DIAMETER / 2.0 + 2.0) for x, y in wall_screws)
     plate_pieces_2d, base_cut_lines = shape_fitted_split(plate, MAX_PRINT_SIZE, avoid)
 
+    rail_band = (
+        make_rail_footprint(plate, LED_RAIL_WIDTH)
+        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
+        else None
+    )
     hole_geoms = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
     hole_geoms.extend(Point(x, y).buffer(SCREW_DIAMETER / 2.0, resolution=24) for x, y in wall_screws)
     hole_union = unary_union(hole_geoms)
@@ -1369,6 +1408,10 @@ def process_large_part(name, poly, outdir, drain_z):
                 mesh = mesh.difference(cyl)
             except Exception:
                 pass
+        if rail_band is not None:
+            rail_piece = rail_band.intersection(piece)
+            rail_piece = shapely.make_valid(rail_piece)
+            mesh = _attach_rail(mesh, rail_piece)
         base_meshes.append(clean_mesh(mesh))
 
     dowel_meshes = add_pin_holes_and_dowels(base_meshes, base_cut_lines)
@@ -1626,8 +1669,13 @@ def main():
     print(f"  Sammel-EPS: {os.path.basename(combined_eps_path)} ({combined_layout})")
     print(f"  Rahmen: Wandstaerke {WALL_THICKNESS} mm, Hoehe {FRAME_HEIGHT} mm, "
           f"Entwaesserung {DRAIN_DIAMETER} mm bei Z={drain_z:.1f} mm")
+    rail_text = (
+        f"Fuehrungsschiene {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
+        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
+        else ""
+    )
     print(f"  Baseplatte: Dicke {PLATE_THICKNESS} mm, Offset {PLATE_OFFSET} mm, "
-          f"Kabel {CABLE_DIAMETER} mm bei {CABLE_FROM_TOP} mm von oben, "
+          f"{rail_text}Kabel {CABLE_DIAMETER} mm bei {CABLE_FROM_TOP} mm von oben, "
           f"Wandloecher {SCREW_DIAMETER} mm")
     print(f"  Rahmenschrauben: {FRAME_SCREW_CLEARANCE_DIAMETER} mm Durchgang / "
           f"{FRAME_SCREW_PILOT_DIAMETER} mm Pilot, Z={FRAME_SCREW_Z:.1f} mm, "
