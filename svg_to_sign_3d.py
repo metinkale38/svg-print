@@ -13,7 +13,9 @@ Fuer jedes sichtbare Buchstaben-/Logo-Element werden erzeugt:
     und 2/4/6 Wandbefestigungsloechern (3 mm), je nach Breite. Bei schmalen,
     hohen Buchstaben werden die Wandloecher moeglichst mittig gesetzt.
     Optional umlaufende Fuehrungsschiene fuer LED-/Neonstreifen am Rand
-    (Standard 6 mm breit, 7 mm hoch; die Plattendicke waechst entsprechend).
+    (6 mm breit, 7 mm hoch, standardmaessig aus). Sie kann in die Baseplatte
+    eingebettet (LED_RAIL_ENABLED) oder als separates Druckteil zum Einkleben
+    erzeugt werden (LED_RAIL_SEPARATE).
   * Rahmen-Baseplatte-Schrauben: seitliche 3-mm-Schrauben (3.2 mm Durchgang
     im Rahmen, 2.5 mm Pilotloch in der Baseplatte) bei Z=5 mm.
   * Oberplatte: ohne Ueberstand, 1 mm dick, mit 4 mm hoher Einsteckwand
@@ -64,7 +66,8 @@ WALL_THICKNESS = 1.2
 FRAME_HEIGHT = 80.0
 PLATE_THICKNESS = 10.0
 PLATE_OFFSET = 1.2 + 0.2
-LED_RAIL_ENABLED = True
+LED_RAIL_ENABLED = False
+LED_RAIL_SEPARATE = False
 LED_RAIL_WIDTH = 6.0
 LED_RAIL_HEIGHT = 7.0
 DRAIN_DIAMETER = 3.0
@@ -995,6 +998,14 @@ def _attach_rail(base, rail_poly):
         return trimesh.util.concatenate([base, rail])
 
 
+def _extrude_separate_rail(rail_poly):
+    """Separate Fuehrungsschiene druckfertig bei Z=0..LED_RAIL_HEIGHT."""
+    if rail_poly is None or rail_poly.is_empty or rail_poly.area <= 1e-6:
+        return None
+    mesh = extrude_components(shapely.make_valid(rail_poly), LED_RAIL_HEIGHT, z0=0.0)
+    return clean_mesh(mesh) if mesh is not None else None
+
+
 def build_baseplate(plate, cable_center, screws):
     disks = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
     for p in screws:
@@ -1370,7 +1381,7 @@ def process_large_part(name, poly, outdir, drain_z):
 
     rail_band = (
         make_rail_footprint(plate, LED_RAIL_WIDTH)
-        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
+        if (LED_RAIL_ENABLED or LED_RAIL_SEPARATE) and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
         else None
     )
     hole_geoms = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
@@ -1394,6 +1405,7 @@ def process_large_part(name, poly, outdir, drain_z):
         all_frame_screws.extend(screws)
 
     base_meshes = []
+    rail_separate_meshes = []
     for piece, screws in zip(plate_pieces, piece_screws):
         mesh = extrude_components(piece, PLATE_THICKNESS, z0=0.0)
         if mesh is None:
@@ -1408,11 +1420,16 @@ def process_large_part(name, poly, outdir, drain_z):
                 mesh = mesh.difference(cyl)
             except Exception:
                 pass
-        if rail_band is not None:
+        if LED_RAIL_ENABLED and rail_band is not None:
             rail_piece = rail_band.intersection(piece)
             rail_piece = shapely.make_valid(rail_piece)
             mesh = _attach_rail(mesh, rail_piece)
         base_meshes.append(clean_mesh(mesh))
+        if LED_RAIL_SEPARATE and rail_band is not None:
+            rail_piece = shapely.make_valid(rail_band.intersection(piece))
+            rail_mesh = _extrude_separate_rail(rail_piece)
+            if rail_mesh is not None:
+                rail_separate_meshes.append(rail_mesh)
 
     dowel_meshes = add_pin_holes_and_dowels(base_meshes, base_cut_lines)
 
@@ -1461,6 +1478,8 @@ def process_large_part(name, poly, outdir, drain_z):
 
     for i, mesh in enumerate(base_meshes, start=1):
         mesh.export(os.path.join(outdir, f"{name}_Baseplatte_{i}.obj"))
+    for i, rail in enumerate(rail_separate_meshes, start=1):
+        rail.export(os.path.join(outdir, f"{name}_Fuehrungsschiene_{i}.obj"))
     outer_counter = 0
     hole_counters = {}
     for item, mesh in frame_meshes:
@@ -1486,6 +1505,7 @@ def process_large_part(name, poly, outdir, drain_z):
           f"Rahmen={len(frame_meshes)} (max {max_frame:.1f} mm)  "
           f"Laschen={len(rib_meshes)}  "
           f"Stifte={len(dowel_meshes)}  "
+          f"Schienen={len(rail_separate_meshes)}  "
           f"dicht={all(m.is_watertight for _, m in frame_meshes) and all(m.is_watertight for m in base_meshes) and top.is_watertight}")
     return top_poly, {
         "base_pieces": len(base_meshes),
@@ -1625,6 +1645,15 @@ def main():
         frame, base = add_frame_screw_holes(frame, base, frame_screws)
         top, top_poly = build_top_plate(poly)
 
+        rail_separate = None
+        if LED_RAIL_SEPARATE and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+            cut_geoms = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
+            cut_geoms.extend(
+                Point(x, y).buffer(SCREW_DIAMETER / 2.0, resolution=24) for x, y in wall_screws
+            )
+            rail_poly = make_rail_footprint(plate_poly, LED_RAIL_WIDTH).difference(unary_union(cut_geoms))
+            rail_separate = _extrude_separate_rail(rail_poly)
+
         frame_path = os.path.join(outdir, f"{name}_Rahmen.obj")
         base_path = os.path.join(outdir, f"{name}_Baseplatte.obj")
         top_obj_path = os.path.join(outdir, f"{name}_Oberplatte.obj")
@@ -1633,6 +1662,8 @@ def main():
         base.export(base_path)
         top.export(top_obj_path)
         write_eps_polygons(top_eps_path, [top_poly])
+        if rail_separate is not None:
+            rail_separate.export(os.path.join(outdir, f"{name}_Fuehrungsschiene.obj"))
 
         off = part["global_offset"]
         combined_top_polys.append(affinity.translate(top_poly, off[0], off[1]))
@@ -1663,17 +1694,18 @@ def main():
     print("")
     print(f"Dateien geschrieben nach: {outdir}")
     print(f"  pro Teil: <name>_Rahmen.obj, <name>_Baseplatte.obj, "
-          f"<name>_Oberplatte.obj, <name>_Oberplatte.eps")
+          f"<name>_Oberplatte.obj, <name>_Oberplatte.eps, optional <name>_Fuehrungsschiene.obj")
     print(f"  grosse Teile: <name>_Baseplatte_1..N.obj, <name>_Rahmen_A.., "
-          f"<name>_Rahmenlasche_1.., <name>_Stift_1..")
+          f"<name>_Rahmenlasche_1.., <name>_Stift_1.., <name>_Fuehrungsschiene_1..")
     print(f"  Sammel-EPS: {os.path.basename(combined_eps_path)} ({combined_layout})")
     print(f"  Rahmen: Wandstaerke {WALL_THICKNESS} mm, Hoehe {FRAME_HEIGHT} mm, "
           f"Entwaesserung {DRAIN_DIAMETER} mm bei Z={drain_z:.1f} mm")
-    rail_text = (
-        f"Fuehrungsschiene {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
-        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
-        else ""
-    )
+    if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+        rail_text = f"Fuehrungsschiene eingebettet {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
+    elif LED_RAIL_SEPARATE and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+        rail_text = f"Fuehrungsschiene separat {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
+    else:
+        rail_text = ""
     print(f"  Baseplatte: Dicke {PLATE_THICKNESS} mm, Offset {PLATE_OFFSET} mm, "
           f"{rail_text}Kabel {CABLE_DIAMETER} mm bei {CABLE_FROM_TOP} mm von oben, "
           f"Wandloecher {SCREW_DIAMETER} mm")

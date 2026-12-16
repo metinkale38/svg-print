@@ -7,6 +7,7 @@ const KIND_COLORS = {
   top: 0xaecce6,
   rib: 0xf0a23a,
   pin: 0x4db3e6,
+  rail: 0x7bd389,
 };
 
 const PART_PALETTE = [
@@ -319,9 +320,10 @@ export class Viewer {
       top: cfg.showTop,
       rib: cfg.showRibs,
       pin: cfg.showPins,
+      rail: cfg.showRail,
     };
     const e = (cfg.explode / 100) * Math.max(30, Math.min(300, (this.model?.bounds?.depth || 80) * 1.6));
-    const off = { base: 0, frame: e * 0.55, top: e * 1.7, rib: e * 0.85, pin: e * 1.15 };
+    const off = { base: 0, frame: e * 0.55, top: e * 1.7, rib: e * 0.85, pin: e * 1.15, rail: e * 0.25 };
     for (const pg of this.pieceGroups) {
       const isSolo = this.soloPiece != null && this.soloPiece === pg.pieceIndex;
       const soloOk = this.soloPiece == null || isSolo;

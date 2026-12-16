@@ -48,6 +48,7 @@ export async function buildAll(parts, cfg, onProgress = () => {}) {
     bases: result.reduce((s, p) => s + p.stats.bases, 0),
     ribs: result.reduce((s, p) => s + p.stats.ribs, 0),
     pins: result.reduce((s, p) => s + p.stats.pins, 0),
+    rails: result.reduce((s, p) => s + p.stats.rails, 0),
     splitParts: result.filter((p) => p.stats.split).length,
   };
   return { parts: result, stats, warnings: globalWarnings };
@@ -80,9 +81,12 @@ async function buildPart(part, cfg, index, onProgress) {
   const plateBounds = plate.length ? bbox(plate) : null;
   const railWidth = Math.max(0, cfg.ledRailWidth ?? 6);
   const railHeight = Math.max(0, cfg.ledRailHeight ?? 7);
-  const railBand = cfg.baseEnabled && cfg.ledRailEnabled && railWidth > 0 && railHeight > 0 && plate.length
-    ? makeRailBand(plate, railWidth)
-    : [];
+  const railEmbedded = !!(cfg.baseEnabled && cfg.ledRailEnabled && railWidth > 0 && railHeight > 0 && plate.length);
+  const railSeparate = !!(cfg.baseEnabled && cfg.ledRailSeparateEnabled && railWidth > 0 && railHeight > 0 && plate.length);
+  const railBand = railEmbedded || railSeparate ? makeRailBand(plate, railWidth) : [];
+  if (cfg.ledRailEnabled && cfg.ledRailSeparateEnabled) {
+    warnings.push("Führungsschiene ist sowohl eingebettet als auch separat aktiv – es entstehen doppelte Schienen.");
+  }
 
   const cable = cfg.baseEnabled && cfg.cableEnabled ? findCable(plate, cfg) : null;
   const screwCountBase = cfg.wallScrewCount > 0
@@ -212,6 +216,7 @@ async function buildPart(part, cfg, index, onProgress) {
 
   // --- Baseplatten-Meshes -------------------------------------------------
   let baseCount = 0;
+  let railCount = 0;
   if (cfg.baseEnabled && basePieces2d.length) {
     const holePaths = [];
     if (cable) holePaths.push(circlePath(cable.x, cable.y, cfg.cableDiameter / 2, 32));
@@ -255,7 +260,7 @@ async function buildPart(part, cfg, index, onProgress) {
       }
       // Führungsschiene: nur auf dem jeweiligen Base-Stück, damit sie bei
       // geteilten Platten nicht über die Schnittfugen hinwegläuft.
-      if (railBand.length) {
+      if (railEmbedded && railBand.length) {
         let rail = intersect(railBand, paths);
         if (rail.length && holeUnion.length) rail = difference(rail, holeUnion);
         if (rail.length) {
@@ -267,6 +272,20 @@ async function buildPart(part, cfg, index, onProgress) {
       const suffix = basePieces2d.length > 1 ? `_${i + 1}` : "";
       pieces.push(makePiece(`Baseplatte${suffix}`, "base", geo, part, cfg));
       baseCount++;
+    }
+
+    // Separate Führungsschiene zum Einkleben (druckfertig bei Z=0 im Export)
+    if (railSeparate && railBand.length) {
+      for (let i = 0; i < basePieces2d.length; i++) {
+        let rail = intersect(railBand, basePieces2d[i]);
+        if (rail.length && holeUnion.length) rail = difference(rail, holeUnion);
+        if (!rail.length) continue;
+        const railGeo = extrudePaths(rail, railHeight, cfg.plateThickness);
+        if (!railGeo) continue;
+        railCount++;
+        const suffix = basePieces2d.length > 1 ? `_${i + 1}` : "";
+        pieces.push(makePiece(`Fuehrungsschiene${suffix}`, "rail", railGeo, part, cfg));
+      }
     }
 
     // Stifte
@@ -379,6 +398,7 @@ async function buildPart(part, cfg, index, onProgress) {
       bases: baseCount,
       ribs: ribCount,
       pins: pieces.filter((p) => p.kind === "pin").length,
+      rails: railCount,
       triangles,
       split: basePieces2d.length > 1 || framePieces2d.length > 1,
       frameSeams: seams.length,
