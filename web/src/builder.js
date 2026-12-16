@@ -15,6 +15,7 @@ import {
   stripPath,
   pointInShape,
   pathsArea,
+  ensureOrientation,
   U,
 } from "./clipper.js";
 import { extrudePaths, subtractCylinders, mergeGeometriesSafe, triangleCount, modelCylinder } from "./geom.js";
@@ -468,6 +469,10 @@ function makeSeparateRailFootprints(plate, width, wall) {
   if (!lines.length) return null;
   const floorParts = [];
   const endCuts = [];
+  // Clipper-Union mit NonZero: gleich orientierte Teilflächen verhindern,
+  // dass sich überlappende Streifen und Kreise gegenseitig ausstanzen.
+  const addFloor = (path) => floorParts.push(ensureOrientation(path, true));
+  const addCut = (path) => endCuts.push(ensureOrientation(path, true));
   for (const line of lines) {
     const pts = line.points;
     if (pts.length < 2) continue;
@@ -476,15 +481,15 @@ function makeSeparateRailFootprints(plate, width, wall) {
       for (let i = 0; i < n; i++) {
         const a = pts[i];
         const b = pts[(i + 1) % n];
-        floorParts.push(stripPath(a, b, width));
-        floorParts.push(circlePath(a.x, a.y, width / 2, 16));
+        addFloor(stripPath(a, b, width));
+        addFloor(circlePath(a.x, a.y, width / 2, 16));
       }
     } else {
       const n = pts.length;
-      for (let i = 0; i < n - 1; i++) floorParts.push(stripPath(pts[i], pts[i + 1], width));
-      for (let i = 1; i < n - 1; i++) floorParts.push(circlePath(pts[i].x, pts[i].y, width / 2, 16));
+      for (let i = 0; i < n - 1; i++) addFloor(stripPath(pts[i], pts[i + 1], width));
+      for (let i = 1; i < n - 1; i++) addFloor(circlePath(pts[i].x, pts[i].y, width / 2, 16));
       const t0 = unitVector(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
-      endCuts.push(stripPath(
+      addCut(stripPath(
         { x: pts[0].x - 0.5 * t0.x, y: pts[0].y - 0.5 * t0.y },
         { x: pts[0].x + (wall + 0.2) * t0.x, y: pts[0].y + (wall + 0.2) * t0.y },
         width + 1
@@ -492,7 +497,7 @@ function makeSeparateRailFootprints(plate, width, wall) {
       const pn = pts[n - 1];
       const pp = pts[n - 2];
       const tn = unitVector(pn.x, pn.y, pp.x, pp.y);
-      endCuts.push(stripPath(
+      addCut(stripPath(
         { x: pn.x - 0.5 * tn.x, y: pn.y - 0.5 * tn.y },
         { x: pn.x + (wall + 0.2) * tn.x, y: pn.y + (wall + 0.2) * tn.y },
         width + 1

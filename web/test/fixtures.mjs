@@ -69,6 +69,8 @@ const railO = mO.parts[0].pieces.find(p => p.kind === "rail");
 const oRailW = railO.geometry.boundingBox.max.x - railO.geometry.boundingBox.min.x;
 const oRailH = railO.geometry.boundingBox.max.y - railO.geometry.boundingBox.min.y;
 check("O: Führungsschiene ist ein mittiger Kreis (Außen-Ø ~86 mm, nicht 100 mm)", Math.abs(oRailW - 86) < 1.5 && Math.abs(oRailH - 86) < 1.5, `${oRailW.toFixed(2)} × ${oRailH.toFixed(2)} mm`);
+const oRailTris = railO.geometry.index.count / 3;
+check("O: sauberer Ring ohne ausgestanzte Löcher", oRailTris < 5000, `tri=${oRailTris}`);
 
 // 2. Transformationen + use + Kreis + arc
 const transformSvg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 300 200">
