@@ -7,7 +7,6 @@ const KIND_COLORS = {
   top: 0xaecce6,
   rib: 0xf0a23a,
   pin: 0x4db3e6,
-  rail: 0x7bd389,
 };
 
 const PART_PALETTE = [
@@ -215,7 +214,7 @@ export class Viewer {
     const box = new THREE.Box3();
     for (const pg of pieces) {
       box.setFromBufferAttribute(pg.mesh.geometry.getAttribute("position"));
-      pg.printBox = box.clone().applyMatrix4(pg.kind === "base" || pg.kind === "rail" ? rotBase : rotUp);
+      pg.printBox = box.clone().applyMatrix4(pg.kind === "base" ? rotBase : rotUp);
       pg.printW = pg.printBox.max.x - pg.printBox.min.x;
       pg.printD = pg.printBox.max.z - pg.printBox.min.z;
       pg.printH = pg.printBox.max.y - pg.printBox.min.y;
@@ -320,10 +319,9 @@ export class Viewer {
       top: cfg.showTop,
       rib: cfg.showRibs,
       pin: cfg.showPins,
-      rail: cfg.showRail,
     };
     const e = (cfg.explode / 100) * Math.max(30, Math.min(300, (this.model?.bounds?.depth || 80) * 1.6));
-    const off = { base: 0, frame: e * 0.55, top: e * 1.7, rib: e * 0.85, pin: e * 1.15, rail: e * 0.25 };
+    const off = { base: 0, frame: e * 0.55, top: e * 1.7, rib: e * 0.85, pin: e * 1.15 };
     for (const pg of this.pieceGroups) {
       const isSolo = this.soloPiece != null && this.soloPiece === pg.pieceIndex;
       const soloOk = this.soloPiece == null || isSolo;
@@ -331,7 +329,7 @@ export class Viewer {
       // Darstellung ausgeblendet wurde – sonst wäre die Einzelansicht leer.
       pg.holder.visible = (isSolo || !!visibleKinds[pg.kind]) && !this.hiddenParts.has(pg.partIndex) && soloOk;
       if (mode === "print" && pg.layout) {
-        pg.holder.rotation.x = pg.kind === "base" || pg.kind === "rail" ? -Math.PI / 2 : Math.PI / 2;
+        pg.holder.rotation.x = pg.kind === "base" ? -Math.PI / 2 : Math.PI / 2;
         pg.holder.position.set(pg.layout.dx, pg.layout.dy, pg.layout.dz);
       } else {
         pg.holder.rotation.x = 0;

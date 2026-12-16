@@ -25,10 +25,9 @@ check("Loch-SVG: 225x100 mm (Gesamthöhe 100)", Math.abs(a.bounds.width - 225) <
 let m = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100 }));
 check("Loch-SVG: 3 Teile", m.parts[0].pieces.length === 3);
 check("Loch-SVG: Oberplatte vorhanden", m.parts[0].pieces.some(p => p.kind === "top"));
-check("Führungsschiene: Default 6x7 mm, eingebettet aus, separat aus", DEFAULTS.ledRailWidth === 6 && DEFAULTS.ledRailHeight === 7 && DEFAULTS.ledRailEnabled === false && DEFAULTS.ledRailSeparateEnabled === false && DEFAULTS.ledRailFloorThickness === 1 && DEFAULTS.ledRailWallThickness === 1.2);
+check("Führungsschiene: Default 6x7 mm, standardmäßig aus", DEFAULTS.ledRailWidth === 6 && DEFAULTS.ledRailHeight === 7 && DEFAULTS.ledRailEnabled === false);
 const baseDefault = m.parts[0].pieces.find(p => p.kind === "base");
 check("Führungsschiene: Standard-Base Z 0..10 ohne Schiene", Math.abs(baseDefault.geometry.boundingBox.min.z) < 0.01 && Math.abs(baseDefault.geometry.boundingBox.max.z - 10) < 0.01, `${baseDefault.geometry.boundingBox.min.z}..${baseDefault.geometry.boundingBox.max.z}`);
-check("Führungsschiene: standardmäßig kein Schienenteil", !m.parts[0].pieces.some(p => p.kind === "rail"));
 let mEmbedded = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100, ledRailEnabled: true }));
 const baseEmbedded = mEmbedded.parts[0].pieces.find(p => p.kind === "base");
 check("Führungsschiene eingebettet: Base wächst um 7 mm (Z 0..17)", Math.abs(baseEmbedded.geometry.boundingBox.min.z) < 0.01 && Math.abs(baseEmbedded.geometry.boundingBox.max.z - 17) < 0.01, `${baseEmbedded.geometry.boundingBox.min.z}..${baseEmbedded.geometry.boundingBox.max.z}`);
@@ -37,39 +36,6 @@ check("Führungsschiene: Grundriss kompatibel zum Rahmen", Math.abs(bbA.min.x - 
 let mCustomRail = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100, ledRailEnabled: true, ledRailWidth: 4, ledRailHeight: 3 }));
 const baseCustom = mCustomRail.parts[0].pieces.find(p => p.kind === "base");
 check("Führungsschiene: konfigurierbare Höhe (Z 0..13)", Math.abs(baseCustom.geometry.boundingBox.max.z - 13) < 0.01, String(baseCustom.geometry.boundingBox.max.z));
-// Separate Führungsschiene: Mittellinie statt Kontur
-// I: nur eine gerade Schiene in der Mitte, kein Rechteck-Ring
-const iSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
-  <rect x="90" y="50" width="20" height="100" fill="#000"/>
-</svg>`;
-a = analyzeSvg(iSvg, cfg({ scaleMode: "factor", scaleFactor: 1 }));
-let mI = await buildAll(a.parts, cfg({ scaleMode: "factor", scaleFactor: 1, ledRailSeparateEnabled: true }));
-const baseI = mI.parts[0].pieces.find(p => p.kind === "base");
-const railI = mI.parts[0].pieces.find(p => p.kind === "rail");
-check("Separate Führungsschiene: Base bleibt Z 0..10", Math.abs(baseI.geometry.boundingBox.max.z - 10) < 0.01, String(baseI.geometry.boundingBox.max.z));
-check("Separate Führungsschiene: Schienenteil vorhanden", !!railI && mI.parts[0].stats.rails === 1);
-check("Separate Führungsschiene: montiert Z 10..17", !!railI && Math.abs(railI.geometry.boundingBox.min.z - 10) < 0.01 && Math.abs(railI.geometry.boundingBox.max.z - 17) < 0.01, railI ? `${railI.geometry.boundingBox.min.z}..${railI.geometry.boundingBox.max.z}` : "fehlt");
-const railLocal = preparedGeometry(railI, mI.parts[0], { exportLayout: "local" });
-check("Separate Führungsschiene: lokaler Export Z 0..7 (druckfertig)", Math.abs(railLocal.boundingBox.min.z) < 0.01 && Math.abs(railLocal.boundingBox.max.z - 7) < 0.01, `${railLocal.boundingBox.min.z}..${railLocal.boundingBox.max.z}`);
-const iRailW = railI.geometry.boundingBox.max.x - railI.geometry.boundingBox.min.x;
-const iRailH = railI.geometry.boundingBox.max.y - railI.geometry.boundingBox.min.y;
-check("I: Führungsschiene ist eine gerade Schiene (Breite ~6 mm, nicht 20 mm)", Math.abs(iRailW - 6) < 0.3 && iRailH > 40 && iRailH < 95, `${iRailW.toFixed(2)} × ${iRailH.toFixed(2)} mm`);
-const railPos = railI.geometry.getAttribute("position");
-const railZs = new Set();
-for (let i = 0; i < railPos.count; i++) railZs.add(Math.round(railPos.getZ(i) * 100) / 100);
-check("Separate Führungsschiene: U-Profil (Boden Z 10..11, Wände bis Z 17)", railZs.has(10) && railZs.has(11) && railZs.has(17), [...railZs].sort((a, b) => a - b).join(","));
-
-// O: ein mittiger Kreis-Ring statt zwei Kreise an Außen-/Innenkontur
-const oSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <path fill="#000" fill-rule="evenodd" d="M50 0 A50 50 0 1 1 50 100 A50 50 0 1 1 50 0 Z M50 20 A30 30 0 1 0 50 80 A30 30 0 1 0 50 20 Z"/>
-</svg>`;
-a = analyzeSvg(oSvg, cfg({ scaleMode: "factor", scaleFactor: 1 }));
-let mO = await buildAll(a.parts, cfg({ scaleMode: "factor", scaleFactor: 1, ledRailSeparateEnabled: true }));
-const railO = mO.parts[0].pieces.find(p => p.kind === "rail");
-const oRailW = railO.geometry.boundingBox.max.x - railO.geometry.boundingBox.min.x;
-const oRailH = railO.geometry.boundingBox.max.y - railO.geometry.boundingBox.min.y;
-check("O: Führungsschiene ist ein mittiger Kreis (Außen-Ø ~86 mm, nicht 100 mm)", Math.abs(oRailW - 86) < 1.5 && Math.abs(oRailH - 86) < 1.5, `${oRailW.toFixed(2)} × ${oRailH.toFixed(2)} mm`);
-
 // 2. Transformationen + use + Kreis + arc
 const transformSvg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 300 200">
   <defs><g id="dot"><circle cx="0" cy="0" r="10"/></g></defs>
@@ -124,8 +90,6 @@ m = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 200, splitE
 check("Split: Rahmen geteilt", m.parts[0].stats.frames > 1, "frames=" + m.parts[0].stats.frames);
 check("Split: Base geteilt", m.parts[0].stats.bases > 1, "bases=" + m.parts[0].stats.bases);
 check("Split: Stifte vorhanden", m.parts[0].stats.pins > 0, "pins=" + m.parts[0].stats.pins);
-let mSplitRail = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 200, splitEnabled: true, maxPrintSize: 120, splitTarget: 110, ledRailSeparateEnabled: true }), () => {});
-check("Split: separate Führungsschiene auf geteilte Base-Stücke", mSplitRail.parts[0].stats.rails > 1 && mSplitRail.parts[0].stats.rails <= mSplitRail.parts[0].stats.bases, `rails=${mSplitRail.parts[0].stats.rails} bases=${mSplitRail.parts[0].stats.bases}`);
 
 // 4b. Entwässerungsloch am tiefsten Punkt (auch bei schräger Unterkante)
 const slantedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">

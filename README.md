@@ -16,9 +16,7 @@ Leuchtreklame als 3D-Modell zu erzeugen:
 Die Web-App verwendet dieselben Standardmaße wie das Python-Skript
 (Referenzhöhe 125,163 mm, Wandstärke 1,2 mm, Rahmenhöhe 80 mm,
 Baseplatte 10 mm, Oberplatte 1 mm + 4 mm Einsteckwand). Eine optionale
-Führungsschiene für LED-/Neonstreifen ist 6 mm breit + 7 mm hoch und
-standardmäßig aus; sie kann in die Baseplatte eingebettet oder als
-separates U-Profil (dünner Boden, zwei Seitenwände) entlang der Mittellinie
-zum Einkleben erzeugt werden.
+Führungsschiene für LED-/Neonstreifen in der Baseplatte ist 6 mm breit +
+7 mm hoch und standardmäßig aus.
 
 Dokumentation: [`web/README.md`](web/README.md)

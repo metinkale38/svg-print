@@ -11,7 +11,7 @@ const PART_HEX = [
   "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac", "#86bcb6", "#d372b8",
 ];
 const VIEW_ONLY = new Set([
-  "explode", "showFrame", "showBase", "showTop", "showRibs", "showPins", "showRail",
+  "explode", "showFrame", "showBase", "showTop", "showRibs", "showPins",
   "showGrid", "showAxes", "background", "exportLayout", "viewMode",
 ]);
 const PIECE_KINDS = {
@@ -20,7 +20,6 @@ const PIECE_KINDS = {
   top: { label: "Oberplatte", color: "#b9d2e8" },
   rib: { label: "Rahmenlasche", color: "#f0a23a" },
   pin: { label: "Stift", color: "#4db3e6" },
-  rail: { label: "Führungsschiene", color: "#7bd389" },
 };
 const STYLE_ONLY = new Set(["wireframe", "colorMode", "topTransparent"]);
 
@@ -934,7 +933,7 @@ function renderSummary() {
   model?.parts.forEach((p) => p.warnings.forEach((w) => addWarn(`${p.label}: ${w}`)));
   if (model) {
     for (const p of model.parts) {
-      if (p.stats.frames + p.stats.bases + p.stats.ribs + p.stats.pins + (p.stats.rails || 0) === 0) addWarn(`${p.label}: keine Einzelteile erzeugt.`);
+      if (p.stats.frames + p.stats.bases + p.stats.ribs + p.stats.pins === 0) addWarn(`${p.label}: keine Einzelteile erzeugt.`);
     }
   }
 
@@ -943,13 +942,12 @@ function renderSummary() {
       ? `Referenz: ${analysis.referenceSource} · ${formatNumber(analysis.referenceHeight, 1)} SVG-Einheiten`
       : `Skalierung: ${scaleModeLabel(cfg.scaleMode)}`;
   const elapsed = lastBuildMs ? `${(lastBuildMs / 1000).toFixed(lastBuildMs > 5000 ? 0 : 1).replace(".", ",")} s` : "–";
-  const totals = { wall: 0, drains: 0, screws: 0, rails: 0 };
+  const totals = { wall: 0, drains: 0, screws: 0 };
   if (model) {
     for (const p of model.parts) {
       totals.wall += p.stats.wallScrews.length;
       totals.drains += p.stats.drains.length;
       totals.screws += p.stats.frameScrews.length;
-      totals.rails += p.stats.rails || 0;
     }
   }
 
@@ -972,7 +970,7 @@ function renderSummary() {
     </div>
     ${
       model
-        ? `<div class="info-block"><b>Fertigung:</b> ${formatInt(totals.wall)} Wandlöcher · ${formatInt(totals.drains)} Entwässerung · ${formatInt(totals.screws)} Rahmenschrauben · ${formatInt(model.stats.ribs)} Laschen · ${formatInt(model.stats.pins)} Stifte${totals.rails ? ` · ${formatInt(totals.rails)} Schienen` : ""}</div>`
+        ? `<div class="info-block"><b>Fertigung:</b> ${formatInt(totals.wall)} Wandlöcher · ${formatInt(totals.drains)} Entwässerung · ${formatInt(totals.screws)} Rahmenschrauben · ${formatInt(model.stats.ribs)} Laschen · ${formatInt(model.stats.pins)} Stifte</div>`
         : ""
     }
     ${
@@ -989,7 +987,6 @@ function renderSummary() {
       <span><i style="background:#b9d2e8"></i>Oberplatte</span>
       <span><i style="background:#f0a23a"></i>Lasche</span>
       <span><i style="background:#4db3e6"></i>Stift</span>
-      <span><i style="background:#7bd389"></i>Führungsschiene</span>
     </div>
   `;
 }
@@ -1008,21 +1005,11 @@ function configWarnings(c) {
   if (c.frameScrews && c.frameScrewZ > c.plateThickness) {
     out.push("Rahmenschrauben liegen über der Baseplatte (Z größer als Plattendicke).");
   }
-  const railActive = c.ledRailEnabled || c.ledRailSeparateEnabled;
-  if (c.ledRailEnabled && c.ledRailSeparateEnabled) {
-    out.push("Führungsschiene ist eingebettet und separat aktiv – bitte nur eine Variante wählen.");
-  }
-  if (c.baseEnabled && railActive && c.frameEnabled && c.plateThickness + c.ledRailHeight >= c.frameHeight) {
+  if (c.baseEnabled && c.ledRailEnabled && c.frameEnabled && c.plateThickness + c.ledRailHeight >= c.frameHeight) {
     out.push("Führungsschiene ragt über den Rahmen hinaus (Plattendicke + Schienenhöhe ≥ Rahmenhöhe).");
   }
-  if (c.baseEnabled && railActive && c.ribsEnabled && c.ribZ0 < c.plateThickness + c.ledRailHeight) {
+  if (c.baseEnabled && c.ledRailEnabled && c.ribsEnabled && c.ribZ0 < c.plateThickness + c.ledRailHeight) {
     out.push("Rahmenlaschen beginnen innerhalb der Führungsschiene (Lasche Z von < Plattendicke + Schienenhöhe).");
-  }
-  if (c.ledRailSeparateEnabled && c.ledRailWallThickness * 2 >= c.ledRailWidth) {
-    out.push("Schienenwände sind zusammen mindestens so breit wie die Schiene – bitte Schienenbreite erhöhen oder Wandstärke verringern.");
-  }
-  if (c.ledRailSeparateEnabled && c.ledRailFloorThickness >= c.ledRailHeight) {
-    out.push("Bodenstärke der Führungsschiene ist mindestens so groß wie die Schienenhöhe – es bleiben keine Wände übrig.");
   }
   if (c.drainEnabled && c.drainZ > 0 && c.drainZ >= c.frameHeight) {
     out.push("Entwässerungsbohrung liegt außerhalb der Rahmenhöhe.");
