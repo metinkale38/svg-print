@@ -29,9 +29,10 @@ ZIP-Erzeugung sind in `app.js` gebündelt.
   optionale umlaufende Führungsschiene für LED-/Neonstreifen (Breite/Höhe
   konfigurierbar, Standard 6 × 7 mm, standardmäßig aus). Wahlweise in die
   Baseplatte eingebettet (die Plattendicke wächst um die Schienenhöhe) oder
-  als separates U-Profil zum Einkleben (dünner Boden, zwei Seitenwände,
-  ohne Bohrungen, konfigurierbarer Abstand zur Kontur sowie Boden-/Wandstärke;
-  das Profil folgt der Kontur nach innen versetzt).
+  als separates U-Profil zum Einkleben entlang der Mittellinie des
+  Buchstabens/Logos (dünner Boden, zwei Seitenwände, ohne Bohrungen,
+  konfigurierbare Boden-/Wandstärke; z. B. beim I eine gerade Schiene,
+  beim O ein mittiger Kreis).
 - **Oberplatte:** Dicke, Überstand, Einsteckwand (Höhe/Stärke), optional
   transparente Darstellung (Standard: geschlossen).
 - **Druckteilung:** automatische Teilung von Rahmen und Baseplatte auf das

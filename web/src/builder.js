@@ -18,6 +18,7 @@ import {
   U,
 } from "./clipper.js";
 import { extrudePaths, subtractCylinders, mergeGeometriesSafe, triangleCount, modelCylinder } from "./geom.js";
+import { computeCenterlines } from "./centerline.js";
 
 export async function buildAll(parts, cfg, onProgress = () => {}) {
   const result = [];
@@ -83,18 +84,16 @@ async function buildPart(part, cfg, index, onProgress) {
   const railHeight = Math.max(0, cfg.ledRailHeight ?? 7);
   const railWall = Math.max(0.2, Math.min(cfg.ledRailWallThickness ?? 1.2, railWidth / 3));
   const railFloor = Math.max(0.2, Math.min(cfg.ledRailFloorThickness ?? 1, Math.max(0.2, railHeight - 0.2)));
-  const railInset = Math.max(0, cfg.ledRailInset ?? 3);
   const railEmbedded = !!(cfg.baseEnabled && cfg.ledRailEnabled && railWidth > 0 && railHeight > 0 && plate.length);
   const railSeparate = !!(cfg.baseEnabled && cfg.ledRailSeparateEnabled && railWidth > 0 && railHeight > 0 && plate.length);
   const railBand = railEmbedded ? makeRailBand(plate, railWidth) : [];
-  let separateBase = [];
+  let separateRailFootprints = null;
   if (railSeparate) {
-    separateBase = railInset > 0 ? offset(plate, -railInset) : plate;
-    if (!separateBase.length) {
-      warnings.push("Führungsschiene: Abstand zur Kontur ist zu groß – keine separate Schiene erzeugt.");
+    separateRailFootprints = makeSeparateRailFootprints(plate, railWidth, railWall);
+    if (!separateRailFootprints) {
+      warnings.push("Führungsschiene: keine passende Mittellinie für die separate Schiene gefunden.");
     }
   }
-  const separateBand = separateBase.length ? makeRailBand(separateBase, railWidth) : [];
   if (cfg.ledRailEnabled && cfg.ledRailSeparateEnabled) {
     warnings.push("Führungsschiene ist sowohl eingebettet als auch separat aktiv – es entstehen doppelte Schienen.");
   }
@@ -285,25 +284,25 @@ async function buildPart(part, cfg, index, onProgress) {
       baseCount++;
     }
 
-    // Separate Führungsschiene zum Einkleben: U-Profil aus dünnem Boden und
-    // je einer Wand an der Außen- und Innenkante (ohne Bohrungen).
-    if (railSeparate && separateBand.length) {
-      const channelWalls = makeRailChannelWalls(separateBase, railWidth, railWall);
+    // Separate Führungsschiene zum Einkleben: U-Profil entlang der
+    // Mittellinie des Buchstabens/Logos (dünner Boden, zwei Seitenwände).
+    if (railSeparate && separateRailFootprints) {
+      const { floor: railFloorPaths, walls: railWallPaths } = separateRailFootprints;
       const wallZ = cfg.plateThickness + railFloor;
       const wallHeight = Math.max(0.2, railHeight - railFloor);
       for (let i = 0; i < basePieces2d.length; i++) {
         const clip = basePieces2d[i];
-        const floorPaths = intersect(separateBand, clip);
+        const floorPaths = intersect(railFloorPaths, clip);
         if (!floorPaths.length) continue;
         const geos = [];
         const floorGeo = extrudePaths(floorPaths, railFloor, cfg.plateThickness);
         if (floorGeo) geos.push(floorGeo);
-        for (const band of channelWalls) {
-          if (!band.length) continue;
-          const wallPaths = intersect(band, clip);
-          if (!wallPaths.length) continue;
-          const wallGeo = extrudePaths(wallPaths, wallHeight, wallZ);
-          if (wallGeo) geos.push(wallGeo);
+        if (railWallPaths.length) {
+          const wallPaths = intersect(railWallPaths, clip);
+          if (wallPaths.length) {
+            const wallGeo = extrudePaths(wallPaths, wallHeight, wallZ);
+            if (wallGeo) geos.push(wallGeo);
+          }
         }
         const railGeo = mergeGeometriesSafe(geos);
         if (!railGeo) continue;
@@ -457,13 +456,56 @@ function makeRailBand(plate, width) {
   return band.length ? band : [];
 }
 
-function makeRailChannelWalls(plate, width, wall) {
-  const outerInner = offset(plate, -wall);
-  const outer = outerInner.length ? difference(plate, outerInner) : [];
-  const innerOuter = offset(plate, -(width - wall));
-  const innerInner = offset(plate, -width);
-  const inner = innerOuter.length && innerInner.length ? difference(innerOuter, innerInner) : [];
-  return [outer.length ? outer : [], inner.length ? inner : []];
+function unitVector(ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dx / len, y: dy / len };
+}
+
+function makeSeparateRailFootprints(plate, width, wall) {
+  const lines = computeCenterlines(plate, { railWidth: width });
+  if (!lines.length) return null;
+  const floorParts = [];
+  const endCuts = [];
+  for (const line of lines) {
+    const pts = line.points;
+    if (pts.length < 2) continue;
+    if (line.closed) {
+      const n = pts.length;
+      for (let i = 0; i < n; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % n];
+        floorParts.push(stripPath(a, b, width));
+        floorParts.push(circlePath(a.x, a.y, width / 2, 16));
+      }
+    } else {
+      const n = pts.length;
+      for (let i = 0; i < n - 1; i++) floorParts.push(stripPath(pts[i], pts[i + 1], width));
+      for (let i = 1; i < n - 1; i++) floorParts.push(circlePath(pts[i].x, pts[i].y, width / 2, 16));
+      const t0 = unitVector(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+      endCuts.push(stripPath(
+        { x: pts[0].x - 0.5 * t0.x, y: pts[0].y - 0.5 * t0.y },
+        { x: pts[0].x + (wall + 0.2) * t0.x, y: pts[0].y + (wall + 0.2) * t0.y },
+        width + 1
+      ));
+      const pn = pts[n - 1];
+      const pp = pts[n - 2];
+      const tn = unitVector(pn.x, pn.y, pp.x, pp.y);
+      endCuts.push(stripPath(
+        { x: pn.x - 0.5 * tn.x, y: pn.y - 0.5 * tn.y },
+        { x: pn.x + (wall + 0.2) * tn.x, y: pn.y + (wall + 0.2) * tn.y },
+        width + 1
+      ));
+    }
+  }
+  if (!floorParts.length) return null;
+  let floor = union(floorParts);
+  floor = intersect(floor, plate);
+  if (!floor.length || pathsArea(floor) < 1) return null;
+  let walls = difference(floor, offset(floor, -wall));
+  if (walls.length && endCuts.length) walls = difference(walls, union(endCuts));
+  return { floor, walls: walls.length ? walls : [] };
 }
 
 function makePiece(name, kind, geometry, part, cfg) {
