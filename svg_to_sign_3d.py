@@ -70,6 +70,7 @@ LED_RAIL_ENABLED = False
 LED_RAIL_SEPARATE = False
 LED_RAIL_WIDTH = 6.0
 LED_RAIL_HEIGHT = 7.0
+LED_RAIL_INSET = 3.0
 LED_RAIL_FLOOR_THICKNESS = 1.0
 LED_RAIL_WALL_THICKNESS = 1.2
 DRAIN_DIAMETER = 3.0
@@ -1012,18 +1013,25 @@ def _build_separate_rail(plate, clip_poly=None):
     height = LED_RAIL_HEIGHT
     wall = max(0.2, min(LED_RAIL_WALL_THICKNESS, width / 3.0))
     floor = max(0.2, min(LED_RAIL_FLOOR_THICKNESS, max(0.2, height - 0.2)))
-    clip = plate if clip_poly is None else clip_poly
-    band = shapely.make_valid(make_rail_footprint(plate, width).intersection(clip))
+    base_geom = plate
+    if LED_RAIL_INSET > 0:
+        base_geom = plate.buffer(-LED_RAIL_INSET, join_style=2, mitre_limit=8.0)
+    base_geom = shapely.make_valid(base_geom)
+    if base_geom.is_empty or base_geom.area <= 1e-6:
+        return None
+    clip = base_geom if clip_poly is None else base_geom.intersection(clip_poly)
+    clip = shapely.make_valid(clip)
+    band = shapely.make_valid(make_rail_footprint(base_geom, width).intersection(clip))
     if band.is_empty or band.area <= 1e-6:
         return None
     meshes = []
     floor_mesh = extrude_components(band, floor, z0=0.0)
     if floor_mesh is not None:
         meshes.append(floor_mesh)
-    outer_inner = plate.buffer(-wall, join_style=2, mitre_limit=8.0)
-    outer_wall = shapely.make_valid(plate.difference(outer_inner)) if not outer_inner.is_empty else plate
-    inner_outer = plate.buffer(-(width - wall), join_style=2, mitre_limit=8.0)
-    inner_inner = plate.buffer(-width, join_style=2, mitre_limit=8.0)
+    outer_inner = base_geom.buffer(-wall, join_style=2, mitre_limit=8.0)
+    outer_wall = shapely.make_valid(base_geom.difference(outer_inner)) if not outer_inner.is_empty else base_geom
+    inner_outer = base_geom.buffer(-(width - wall), join_style=2, mitre_limit=8.0)
+    inner_inner = base_geom.buffer(-width, join_style=2, mitre_limit=8.0)
     inner_wall = None
     if not inner_outer.is_empty and not inner_inner.is_empty:
         inner_wall = shapely.make_valid(inner_outer.difference(inner_inner))
