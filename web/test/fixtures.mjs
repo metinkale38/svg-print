@@ -25,7 +25,7 @@ check("Loch-SVG: 225x100 mm (Gesamthöhe 100)", Math.abs(a.bounds.width - 225) <
 let m = await buildAll(a.parts, cfg({ scaleMode: "height", targetHeight: 100 }));
 check("Loch-SVG: 3 Teile", m.parts[0].pieces.length === 3);
 check("Loch-SVG: Oberplatte vorhanden", m.parts[0].pieces.some(p => p.kind === "top"));
-check("Führungsschiene: Default 6x7 mm, eingebettet aus, separat aus", DEFAULTS.ledRailWidth === 6 && DEFAULTS.ledRailHeight === 7 && DEFAULTS.ledRailEnabled === false && DEFAULTS.ledRailSeparateEnabled === false);
+check("Führungsschiene: Default 6x7 mm, eingebettet aus, separat aus", DEFAULTS.ledRailWidth === 6 && DEFAULTS.ledRailHeight === 7 && DEFAULTS.ledRailEnabled === false && DEFAULTS.ledRailSeparateEnabled === false && DEFAULTS.ledRailFloorThickness === 1 && DEFAULTS.ledRailWallThickness === 1.2);
 const baseDefault = m.parts[0].pieces.find(p => p.kind === "base");
 check("Führungsschiene: Standard-Base Z 0..10 ohne Schiene", Math.abs(baseDefault.geometry.boundingBox.min.z) < 0.01 && Math.abs(baseDefault.geometry.boundingBox.max.z - 10) < 0.01, `${baseDefault.geometry.boundingBox.min.z}..${baseDefault.geometry.boundingBox.max.z}`);
 check("Führungsschiene: standardmäßig kein Schienenteil", !m.parts[0].pieces.some(p => p.kind === "rail"));
@@ -47,6 +47,10 @@ check("Separate Führungsschiene: montiert Z 10..17", !!railSep && Math.abs(rail
 const railLocal = preparedGeometry(railSep, mSeparateRail.parts[0], { exportLayout: "local" });
 check("Separate Führungsschiene: lokaler Export Z 0..7 (druckfertig)", Math.abs(railLocal.boundingBox.min.z) < 0.01 && Math.abs(railLocal.boundingBox.max.z - 7) < 0.01, `${railLocal.boundingBox.min.z}..${railLocal.boundingBox.max.z}`);
 check("Separate Führungsschiene: korrekte Grundfläche wie eingebettet", Math.abs((railSep.geometry.boundingBox.max.x - railSep.geometry.boundingBox.min.x) - (bbA.max.x - bbA.min.x)) < 0.01 && Math.abs((railSep.geometry.boundingBox.max.y - railSep.geometry.boundingBox.min.y) - (bbA.max.y - bbA.min.y)) < 0.01);
+const railPos = railSep.geometry.getAttribute("position");
+const railZs = new Set();
+for (let i = 0; i < railPos.count; i++) railZs.add(Math.round(railPos.getZ(i) * 100) / 100);
+check("Separate Führungsschiene: U-Profil (Boden Z 10..11, Wände bis Z 17)", railZs.has(10) && railZs.has(11) && railZs.has(17), [...railZs].sort((a, b) => a - b).join(","));
 
 // 2. Transformationen + use + Kreis + arc
 const transformSvg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 300 200">

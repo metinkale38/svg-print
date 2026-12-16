@@ -258,7 +258,7 @@ Inhalt
 * <Teil>_Oberplatte.eps   2D-Silhouette der Deckplatte (1 Einheit = 1 mm)
 * <Teil>_Rahmenlasche*.obj Verbindungslaschen an geteilten Rahmen
 * <Teil>_Stift*.obj        Verbindungsstifte
-* <Teil>_Fuehrungsschiene*.obj Separate Führungsschiene (druckfertig bei Z=0)
+* <Teil>_Fuehrungsschiene*.obj Separate Führungsschiene als U-Profil (druckfertig bei Z=0)
 * Oberplatten_alle.eps     Alle Deckplatten im SVG-Layout
 * Alle_Teile.obj           Gesamtmodell im globalen SVG-Layout
 * konfiguration.json       Alle Einstellungen und Maße

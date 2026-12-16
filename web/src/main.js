@@ -1018,6 +1018,12 @@ function configWarnings(c) {
   if (c.baseEnabled && railActive && c.ribsEnabled && c.ribZ0 < c.plateThickness + c.ledRailHeight) {
     out.push("Rahmenlaschen beginnen innerhalb der Führungsschiene (Lasche Z von < Plattendicke + Schienenhöhe).");
   }
+  if (c.ledRailSeparateEnabled && c.ledRailWallThickness * 2 >= c.ledRailWidth) {
+    out.push("Schienenwände sind zusammen mindestens so breit wie die Schiene – bitte Schienenbreite erhöhen oder Wandstärke verringern.");
+  }
+  if (c.ledRailSeparateEnabled && c.ledRailFloorThickness >= c.ledRailHeight) {
+    out.push("Bodenstärke der Führungsschiene ist mindestens so groß wie die Schienenhöhe – es bleiben keine Wände übrig.");
+  }
   if (c.drainEnabled && c.drainZ > 0 && c.drainZ >= c.frameHeight) {
     out.push("Entwässerungsbohrung liegt außerhalb der Rahmenhöhe.");
   }

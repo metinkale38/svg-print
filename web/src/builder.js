@@ -81,6 +81,8 @@ async function buildPart(part, cfg, index, onProgress) {
   const plateBounds = plate.length ? bbox(plate) : null;
   const railWidth = Math.max(0, cfg.ledRailWidth ?? 6);
   const railHeight = Math.max(0, cfg.ledRailHeight ?? 7);
+  const railWall = Math.max(0.2, Math.min(cfg.ledRailWallThickness ?? 1.2, railWidth / 3));
+  const railFloor = Math.max(0.2, Math.min(cfg.ledRailFloorThickness ?? 1, Math.max(0.2, railHeight - 0.2)));
   const railEmbedded = !!(cfg.baseEnabled && cfg.ledRailEnabled && railWidth > 0 && railHeight > 0 && plate.length);
   const railSeparate = !!(cfg.baseEnabled && cfg.ledRailSeparateEnabled && railWidth > 0 && railHeight > 0 && plate.length);
   const railBand = railEmbedded || railSeparate ? makeRailBand(plate, railWidth) : [];
@@ -274,13 +276,27 @@ async function buildPart(part, cfg, index, onProgress) {
       baseCount++;
     }
 
-    // Separate Führungsschiene zum Einkleben (druckfertig bei Z=0 im Export)
+    // Separate Führungsschiene zum Einkleben: U-Profil aus dünnem Boden und
+    // je einer Wand an der Außen- und Innenkante (ohne Bohrungen).
     if (railSeparate && railBand.length) {
+      const channelWalls = makeRailChannelWalls(plate, railWidth, railWall);
+      const wallZ = cfg.plateThickness + railFloor;
+      const wallHeight = Math.max(0.2, railHeight - railFloor);
       for (let i = 0; i < basePieces2d.length; i++) {
-        let rail = intersect(railBand, basePieces2d[i]);
-        if (rail.length && holeUnion.length) rail = difference(rail, holeUnion);
-        if (!rail.length) continue;
-        const railGeo = extrudePaths(rail, railHeight, cfg.plateThickness);
+        const clip = basePieces2d[i];
+        const floorPaths = intersect(railBand, clip);
+        if (!floorPaths.length) continue;
+        const geos = [];
+        const floorGeo = extrudePaths(floorPaths, railFloor, cfg.plateThickness);
+        if (floorGeo) geos.push(floorGeo);
+        for (const band of channelWalls) {
+          if (!band.length) continue;
+          const wallPaths = intersect(band, clip);
+          if (!wallPaths.length) continue;
+          const wallGeo = extrudePaths(wallPaths, wallHeight, wallZ);
+          if (wallGeo) geos.push(wallGeo);
+        }
+        const railGeo = mergeGeometriesSafe(geos);
         if (!railGeo) continue;
         railCount++;
         const suffix = basePieces2d.length > 1 ? `_${i + 1}` : "";
@@ -430,6 +446,15 @@ function makeRailBand(plate, width) {
   if (!inner.length) return clean(plate);
   const band = difference(plate, inner);
   return band.length ? band : [];
+}
+
+function makeRailChannelWalls(plate, width, wall) {
+  const outerInner = offset(plate, -wall);
+  const outer = outerInner.length ? difference(plate, outerInner) : [];
+  const innerOuter = offset(plate, -(width - wall));
+  const innerInner = offset(plate, -width);
+  const inner = innerOuter.length && innerInner.length ? difference(innerOuter, innerInner) : [];
+  return [outer.length ? outer : [], inner.length ? inner : []];
 }
 
 function makePiece(name, kind, geometry, part, cfg) {

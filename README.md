@@ -18,6 +18,6 @@ Die Web-App verwendet dieselben Standardmaße wie das Python-Skript
 Baseplatte 10 mm, Oberplatte 1 mm + 4 mm Einsteckwand). Eine optionale
 Führungsschiene für LED-/Neonstreifen ist 6 mm breit + 7 mm hoch und
 standardmäßig aus; sie kann in die Baseplatte eingebettet oder als
-separates Druckteil zum Einkleben erzeugt werden.
+separates U-Profil (dünner Boden, zwei Seitenwände) zum Einkleben erzeugt werden.
 
 Dokumentation: [`web/README.md`](web/README.md)

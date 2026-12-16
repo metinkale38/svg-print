@@ -70,6 +70,8 @@ LED_RAIL_ENABLED = False
 LED_RAIL_SEPARATE = False
 LED_RAIL_WIDTH = 6.0
 LED_RAIL_HEIGHT = 7.0
+LED_RAIL_FLOOR_THICKNESS = 1.0
+LED_RAIL_WALL_THICKNESS = 1.2
 DRAIN_DIAMETER = 3.0
 CABLE_DIAMETER = 5.0
 CABLE_FROM_TOP = 10.0
@@ -998,12 +1000,47 @@ def _attach_rail(base, rail_poly):
         return trimesh.util.concatenate([base, rail])
 
 
-def _extrude_separate_rail(rail_poly):
-    """Separate Fuehrungsschiene druckfertig bei Z=0..LED_RAIL_HEIGHT."""
-    if rail_poly is None or rail_poly.is_empty or rail_poly.area <= 1e-6:
+def _build_separate_rail(plate, clip_poly=None):
+    """Separate Fuehrungsschiene als U-Profil: duenner Boden + zwei Waende.
+
+    Wird druckfertig bei Z=0..LED_RAIL_HEIGHT erzeugt und enthaelt keine
+    Bohrungen. clip_poly beschraenkt das Profil auf ein geteiltes Base-Stueck.
+    """
+    if not LED_RAIL_SEPARATE or LED_RAIL_WIDTH <= 0 or LED_RAIL_HEIGHT <= 0:
         return None
-    mesh = extrude_components(shapely.make_valid(rail_poly), LED_RAIL_HEIGHT, z0=0.0)
-    return clean_mesh(mesh) if mesh is not None else None
+    width = LED_RAIL_WIDTH
+    height = LED_RAIL_HEIGHT
+    wall = max(0.2, min(LED_RAIL_WALL_THICKNESS, width / 3.0))
+    floor = max(0.2, min(LED_RAIL_FLOOR_THICKNESS, max(0.2, height - 0.2)))
+    clip = plate if clip_poly is None else clip_poly
+    band = shapely.make_valid(make_rail_footprint(plate, width).intersection(clip))
+    if band.is_empty or band.area <= 1e-6:
+        return None
+    meshes = []
+    floor_mesh = extrude_components(band, floor, z0=0.0)
+    if floor_mesh is not None:
+        meshes.append(floor_mesh)
+    outer_inner = plate.buffer(-wall, join_style=2, mitre_limit=8.0)
+    outer_wall = shapely.make_valid(plate.difference(outer_inner)) if not outer_inner.is_empty else plate
+    inner_outer = plate.buffer(-(width - wall), join_style=2, mitre_limit=8.0)
+    inner_inner = plate.buffer(-width, join_style=2, mitre_limit=8.0)
+    inner_wall = None
+    if not inner_outer.is_empty and not inner_inner.is_empty:
+        inner_wall = shapely.make_valid(inner_outer.difference(inner_inner))
+    wall_height = max(0.2, height - floor)
+    for wall_band in (outer_wall, inner_wall):
+        if wall_band is None or wall_band.is_empty:
+            continue
+        clipped = shapely.make_valid(wall_band.intersection(clip))
+        if clipped.is_empty or clipped.area <= 1e-6:
+            continue
+        wall_mesh = extrude_components(clipped, wall_height, z0=floor)
+        if wall_mesh is not None:
+            meshes.append(wall_mesh)
+    if not meshes:
+        return None
+    mesh = meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
+    return clean_mesh(mesh)
 
 
 def build_baseplate(plate, cable_center, screws):
@@ -1425,9 +1462,10 @@ def process_large_part(name, poly, outdir, drain_z):
             rail_piece = shapely.make_valid(rail_piece)
             mesh = _attach_rail(mesh, rail_piece)
         base_meshes.append(clean_mesh(mesh))
-        if LED_RAIL_SEPARATE and rail_band is not None:
-            rail_piece = shapely.make_valid(rail_band.intersection(piece))
-            rail_mesh = _extrude_separate_rail(rail_piece)
+
+    if LED_RAIL_SEPARATE:
+        for piece2d in plate_pieces_2d:
+            rail_mesh = _build_separate_rail(plate, piece2d)
             if rail_mesh is not None:
                 rail_separate_meshes.append(rail_mesh)
 
@@ -1645,14 +1683,7 @@ def main():
         frame, base = add_frame_screw_holes(frame, base, frame_screws)
         top, top_poly = build_top_plate(poly)
 
-        rail_separate = None
-        if LED_RAIL_SEPARATE and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
-            cut_geoms = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
-            cut_geoms.extend(
-                Point(x, y).buffer(SCREW_DIAMETER / 2.0, resolution=24) for x, y in wall_screws
-            )
-            rail_poly = make_rail_footprint(plate_poly, LED_RAIL_WIDTH).difference(unary_union(cut_geoms))
-            rail_separate = _extrude_separate_rail(rail_poly)
+        rail_separate = _build_separate_rail(plate_poly) if LED_RAIL_SEPARATE else None
 
         frame_path = os.path.join(outdir, f"{name}_Rahmen.obj")
         base_path = os.path.join(outdir, f"{name}_Baseplatte.obj")
