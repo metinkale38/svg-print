@@ -54,6 +54,7 @@ export function buildExportFiles(model, cfg, meta = {}) {
       bases: part.stats.bases,
       ribs: part.stats.ribs,
       pins: part.stats.pins,
+      rails: part.stats.rails || 0,
       sizeMm: { width: round(gb.width), height: round(gb.height), depth: round(gb.depth) },
       split: part.stats.split,
       warnings: part.warnings,
@@ -139,6 +140,9 @@ export function preparedGeometry(piece, part, cfg) {
     g.translate(-part.center.x, -part.center.y, 0);
     if (piece.kind === "top") {
       g.applyMatrix4(rotationX(Math.PI));
+      g.computeBoundingBox();
+      g.translate(0, 0, -g.boundingBox.min.z);
+    } else if (piece.kind === "rail") {
       g.computeBoundingBox();
       g.translate(0, 0, -g.boundingBox.min.z);
     }
@@ -254,6 +258,7 @@ Inhalt
 * <Teil>_Oberplatte.eps   2D-Silhouette der Deckplatte (1 Einheit = 1 mm)
 * <Teil>_Rahmenlasche*.obj Verbindungslaschen an geteilten Rahmen
 * <Teil>_Stift*.obj        Verbindungsstifte
+* <Teil>_Fuehrungsschiene*.obj Separate Führungsschiene entlang der Mittellinie (druckfertig bei Z=0)
 * Oberplatten_alle.eps     Alle Deckplatten im SVG-Layout
 * Alle_Teile.obj           Gesamtmodell im globalen SVG-Layout
 * konfiguration.json       Alle Einstellungen und Maße

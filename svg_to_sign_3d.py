@@ -13,7 +13,9 @@ Fuer jedes sichtbare Buchstaben-/Logo-Element werden erzeugt:
     und 2/4/6 Wandbefestigungsloechern (3 mm), je nach Breite. Bei schmalen,
     hohen Buchstaben werden die Wandloecher moeglichst mittig gesetzt.
     Optional umlaufende Fuehrungsschiene fuer LED-/Neonstreifen am Rand
-    (6 mm breit, 7 mm hoch, standardmaessig aus; LED_RAIL_ENABLED).
+    (6 mm breit, 7 mm hoch, standardmaessig aus). Sie kann in die Baseplatte
+    eingebettet (LED_RAIL_ENABLED) oder als separates Druckteil zum Einkleben
+    erzeugt werden (LED_RAIL_SEPARATE).
   * Rahmen-Baseplatte-Schrauben: seitliche 3-mm-Schrauben (3.2 mm Durchgang
     im Rahmen, 2.5 mm Pilotloch in der Baseplatte) bei Z=5 mm.
   * Oberplatte: ohne Ueberstand, 1 mm dick, mit 4 mm hoher Einsteckwand
@@ -65,8 +67,11 @@ FRAME_HEIGHT = 80.0
 PLATE_THICKNESS = 10.0
 PLATE_OFFSET = 1.2 + 0.2
 LED_RAIL_ENABLED = False
+LED_RAIL_SEPARATE = False
 LED_RAIL_WIDTH = 6.0
 LED_RAIL_HEIGHT = 7.0
+LED_RAIL_FLOOR_THICKNESS = 1.0
+LED_RAIL_WALL_THICKNESS = 1.2
 DRAIN_DIAMETER = 3.0
 CABLE_DIAMETER = 5.0
 CABLE_FROM_TOP = 10.0
@@ -995,6 +1000,377 @@ def _attach_rail(base, rail_poly):
         return trimesh.util.concatenate([base, rail])
 
 
+def _smooth_centerline(points, closed, passes=3):
+    if len(points) < 3:
+        return points
+    cur = list(points)
+    n = len(cur)
+    for _ in range(passes):
+        nxt = []
+        for i, (x, y) in enumerate(cur):
+            if not closed and (i == 0 or i == n - 1):
+                nxt.append((x, y))
+                continue
+            px, py = cur[(i - 1) % n]
+            ax, ay = cur[(i + 1) % n]
+            nxt.append((0.25 * px + 0.5 * x + 0.25 * ax, 0.25 * py + 0.5 * y + 0.25 * ay))
+        cur = nxt
+    return cur
+
+
+def _simplify_open(points, eps):
+    if len(points) <= 2:
+        return list(points)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        i0, i1 = stack.pop()
+        x0, y0 = points[i0]
+        x1, y1 = points[i1]
+        dx, dy = x1 - x0, y1 - y0
+        l2 = dx * dx + dy * dy
+        best = eps * eps
+        idx = -1
+        for i in range(i0 + 1, i1):
+            x, y = points[i]
+            t = ((x - x0) * dx + (y - y0) * dy) / l2 if l2 > 1e-12 else 0.0
+            t = max(0.0, min(1.0, t))
+            px, py = x0 + dx * t, y0 + dy * t
+            d2 = (x - px) ** 2 + (y - py) ** 2
+            if d2 > best:
+                best = d2
+                idx = i
+        if idx >= 0:
+            keep[idx] = True
+            stack.append((i0, idx))
+            stack.append((idx, i1))
+    return [p for p, k in zip(points, keep) if k]
+
+
+def _simplify_closed(points, eps):
+    pts = []
+    for p in points:
+        if not pts or math.hypot(p[0] - pts[-1][0], p[1] - pts[-1][1]) > 1e-9:
+            pts.append(p)
+    if len(pts) > 1 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-9:
+        pts.pop()
+    if len(pts) <= 3:
+        return pts
+    far = max(range(1, len(pts)),
+              key=lambda i: (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2)
+    sa = _simplify_open(pts[:far + 1], eps)
+    sb = _simplify_open(pts[far:] + [pts[0]], eps)
+    return sa + sb[1:-1]
+
+
+def _trim_open(points, trim):
+    if len(points) < 2:
+        return []
+    lens = [math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
+            for i in range(1, len(points))]
+    total = sum(lens)
+    if total <= 2.0 * trim + 1e-6:
+        return []
+
+    def at_distance(d):
+        acc = 0.0
+        for i, seg_len in enumerate(lens):
+            if acc + seg_len >= d or i == len(lens) - 1:
+                t = max(0.0, min(1.0, (d - acc) / seg_len)) if seg_len > 1e-12 else 0.0
+                ax, ay = points[i]
+                bx, by = points[i + 1]
+                return (ax + (bx - ax) * t, ay + (by - ay) * t), i
+            acc += seg_len
+        return points[-1], len(lens) - 1
+
+    start_p, start_i = at_distance(trim)
+    end_p, end_i = at_distance(total - trim)
+    out = [start_p]
+    for i in range(start_i + 1, end_i + 1):
+        out.append(points[i])
+    out.append(end_p)
+    return out
+
+
+def _extend_open_points(points, geom, margin):
+    if len(points) < 2:
+        return points
+    step = 0.5
+    boundary = geom.boundary
+
+    def extend_one(p, q):
+        dx, dy = p[0] - q[0], p[1] - q[1]
+        length = math.hypot(dx, dy) or 1.0
+        tx, ty = dx / length, dy / length
+        cur = p
+        for _ in range(2000):
+            nxt = (cur[0] + tx * step, cur[1] + ty * step)
+            pt = Point(nxt)
+            if not geom.contains(pt) or boundary.distance(pt) < margin:
+                break
+            cur = nxt
+        return cur
+
+    start = extend_one(points[0], points[1])
+    end = extend_one(points[-1], points[-2])
+    return [start] + points[1:-1] + [end]
+
+
+def _compute_centerlines(geom):
+    """Mittellinie des Polygons per Raster-Skelettierung (Zhang-Suen)."""
+    minx, miny, maxx, maxy = geom.bounds
+    width = maxx - minx
+    height = maxy - miny
+    if width <= 0.0 or height <= 0.0:
+        return []
+    res = max(0.25, min(0.75, max(width, height) / 800.0))
+    pad = 2
+    x0 = minx - pad * res
+    y0 = miny - pad * res
+    cols = int(math.ceil(width / res)) + pad * 2 + 1
+    rows = int(math.ceil(height / res)) + pad * 2 + 1
+    xs = x0 + (np.arange(cols, dtype=float) + 0.5) * res
+    ys = y0 + (np.arange(rows, dtype=float) + 0.5) * res
+    xx, yy = np.meshgrid(xs, ys)
+    mask = shapely.contains_xy(geom, xx, yy)
+    if not mask.any():
+        return []
+
+    sk = mask.copy()
+    while True:
+        changed = False
+        for step in (0, 1):
+            p = np.pad(sk, 1, mode="constant", constant_values=False)
+            p2 = p[:-2, 1:-1]
+            p3 = p[:-2, 2:]
+            p4 = p[1:-1, 2:]
+            p5 = p[2:, 2:]
+            p6 = p[2:, 1:-1]
+            p7 = p[2:, :-2]
+            p8 = p[1:-1, :-2]
+            p9 = p[:-2, :-2]
+            b = (p2.astype(np.uint8) + p3 + p4 + p5 + p6 + p7 + p8 + p9)
+            a = ((~p2 & p3).astype(np.uint8) + (~p3 & p4) + (~p4 & p5) + (~p5 & p6)
+                 + (~p6 & p7) + (~p7 & p8) + (~p8 & p9) + (~p9 & p2))
+            cond = sk & (b >= 2) & (b <= 6) & (a == 1)
+            if step == 0:
+                cond &= ~((p2 & p4 & p6) | (p4 & p6 & p8))
+            else:
+                cond &= ~((p2 & p4 & p8) | (p2 & p6 & p8))
+            if cond.any():
+                sk[cond] = False
+                changed = True
+        if not changed:
+            break
+
+    pixels = list(zip(*np.nonzero(sk)))
+    if not pixels:
+        return []
+    pixel_set = set(pixels)
+
+    def neighbors(rc):
+        r, c = rc
+        out = []
+        for dr, dc in ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)):
+            nb = (r + dr, c + dc)
+            if nb not in pixel_set:
+                continue
+            if dr != 0 and dc != 0 and ((r + dr, c) in pixel_set or (r, c + dc) in pixel_set):
+                continue
+            out.append(nb)
+        return out
+
+    nbrs = {p: neighbors(p) for p in pixels}
+    deg = {p: len(nbrs[p]) for p in pixels}
+    visited = set()
+    covered = set()
+    edges = []
+    node_edges = {}
+
+    def ekey(a, b):
+        return (a, b) if a <= b else (b, a)
+
+    def add_edge(chain, closed, ea, eb):
+        idx = len(edges)
+        edges.append({"chain": chain, "closed": closed, "a": ea, "b": eb, "removed": False})
+        for endpoint in (ea, eb):
+            if endpoint is not None:
+                node_edges.setdefault(endpoint, []).append(idx)
+        covered.update(chain)
+
+    def trace_from(start, first):
+        chain = [start, first]
+        visited.add(ekey(start, first))
+        prev, cur = start, first
+        while deg[cur] == 2:
+            nxt = None
+            for nb in nbrs[cur]:
+                if nb == prev or ekey(cur, nb) in visited:
+                    continue
+                nxt = nb
+                break
+            if nxt is None:
+                break
+            visited.add(ekey(cur, nxt))
+            chain.append(nxt)
+            prev, cur = cur, nxt
+            if cur == start:
+                return chain, True
+        return chain, False
+
+    for p in pixels:
+        if deg[p] == 0 or deg[p] == 2:
+            continue
+        for nb in nbrs[p]:
+            if ekey(p, nb) in visited:
+                continue
+            chain, closed = trace_from(p, nb)
+            if closed:
+                add_edge(chain, True, None, None)
+            else:
+                add_edge(chain, False, p, chain[-1])
+    for p in pixels:
+        if p in covered or deg[p] != 2:
+            continue
+        nb = next((q for q in nbrs[p] if ekey(p, q) not in visited), None)
+        if nb is None:
+            continue
+        chain, closed = trace_from(p, nb)
+        if closed:
+            add_edge(chain, True, None, None)
+
+    prune_len = max(LED_RAIL_WIDTH * 1.6, res * 4.0)
+    pruning = True
+    while pruning:
+        pruning = False
+        for node, lst in node_edges.items():
+            live = [ei for ei in lst if not edges[ei]["removed"]]
+            if len(live) != 1:
+                continue
+            e = edges[live[0]]
+            if e["closed"] or e["a"] is None or e["b"] is None:
+                continue
+            other = e["b"] if e["a"] == node else e["a"]
+            if other == node:
+                continue
+            other_live = [ei for ei in node_edges.get(other, []) if not edges[ei]["removed"]]
+            if len(other_live) < 2:
+                continue
+            if len(e["chain"]) * res < prune_len:
+                e["removed"] = True
+                pruning = True
+
+    eps = max(0.18, res * 0.6)
+    trim = max(LED_RAIL_WIDTH * 0.5, 2.0)
+    result = []
+    for e in edges:
+        if e["removed"]:
+            continue
+        chain = e["chain"]
+        if e["closed"] and len(chain) > 1 and chain[0] == chain[-1]:
+            chain = chain[:-1]
+        pts = [(x0 + (c + 0.5) * res, y0 + (r + 0.5) * res) for r, c in chain]
+        pts = _smooth_centerline(pts, e["closed"])
+        if len(pts) < 2:
+            continue
+        if e["closed"]:
+            pts = _simplify_closed(pts, eps)
+            if len(pts) >= 3:
+                result.append((pts, True))
+        else:
+            pts = _simplify_open(pts, eps)
+            pts = _extend_open_points(pts, geom, LED_RAIL_WIDTH * 0.5 + 1.5)
+            pts = _trim_open(pts, trim)
+            if len(pts) >= 2:
+                result.append((pts, False))
+    return result
+
+
+def _separate_rail_footprints(plate):
+    """2D-Footprints (Boden, Waende) der separaten Schiene entlang der Mittellinie."""
+    if not LED_RAIL_SEPARATE or LED_RAIL_WIDTH <= 0 or LED_RAIL_HEIGHT <= 0:
+        return None
+    lines = _compute_centerlines(plate)
+    if not lines:
+        return None
+    width = LED_RAIL_WIDTH
+    wall = max(0.2, min(LED_RAIL_WALL_THICKNESS, width / 3.0))
+    floor_parts = []
+    end_cuts = []
+    for pts, closed in lines:
+        coords = pts + ([pts[0]] if closed else [])
+        if len(coords) < 2:
+            continue
+        line = LineString(coords)
+        floor_parts.append(
+            line.buffer(width / 2.0, cap_style=2, join_style=1, quad_segs=8)
+        )
+        if not closed:
+            for p, q in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+                dx, dy = q[0] - p[0], q[1] - p[1]
+                length = math.hypot(dx, dy) or 1.0
+                tx, ty = dx / length, dy / length
+                nx, ny = -ty, tx
+                half_w = width / 2.0 + 0.5
+                ax = p[0] - 0.5 * tx
+                ay = p[1] - 0.5 * ty
+                bx = p[0] + (wall + 0.2) * tx
+                by = p[1] + (wall + 0.2) * ty
+                end_cuts.append(Polygon([
+                    (ax + nx * half_w, ay + ny * half_w),
+                    (ax - nx * half_w, ay - ny * half_w),
+                    (bx - nx * half_w, by - ny * half_w),
+                    (bx + nx * half_w, by + ny * half_w),
+                ]))
+    if not floor_parts:
+        return None
+    floor = unary_union(floor_parts).intersection(plate)
+    floor = shapely.make_valid(floor)
+    if floor.is_empty or floor.area <= 1e-6:
+        return None
+    walls = floor.difference(floor.buffer(-wall, join_style=1, quad_segs=8))
+    if end_cuts:
+        walls = walls.difference(unary_union(end_cuts))
+    walls = shapely.make_valid(walls)
+    return floor, walls
+
+
+def _separate_rail_meshes_for_pieces(plate, pieces2d):
+    fp = _separate_rail_footprints(plate)
+    if fp is None:
+        return []
+    floor, walls = fp
+    height = LED_RAIL_HEIGHT
+    floor_t = max(0.2, min(LED_RAIL_FLOOR_THICKNESS, max(0.2, height - 0.2)))
+    wall_h = max(0.2, height - floor_t)
+    out = []
+    for piece in pieces2d:
+        clipped_floor = shapely.make_valid(floor.intersection(piece))
+        if clipped_floor.is_empty or clipped_floor.area <= 1e-6:
+            continue
+        meshes = []
+        floor_mesh = extrude_components(clipped_floor, floor_t, z0=0.0)
+        if floor_mesh is not None:
+            meshes.append(floor_mesh)
+        if not walls.is_empty:
+            clipped_walls = shapely.make_valid(walls.intersection(piece))
+            if not clipped_walls.is_empty and clipped_walls.area > 1e-6:
+                wall_mesh = extrude_components(clipped_walls, wall_h, z0=floor_t)
+                if wall_mesh is not None:
+                    meshes.append(wall_mesh)
+        if not meshes:
+            continue
+        mesh = meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
+        out.append(clean_mesh(mesh))
+    return out
+
+
+def _build_separate_rail(plate):
+    meshes = _separate_rail_meshes_for_pieces(plate, [plate])
+    return meshes[0] if meshes else None
+
+
 def build_baseplate(plate, cable_center, screws):
     disks = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
     for p in screws:
@@ -1370,7 +1746,7 @@ def process_large_part(name, poly, outdir, drain_z):
 
     rail_band = (
         make_rail_footprint(plate, LED_RAIL_WIDTH)
-        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
+        if (LED_RAIL_ENABLED or LED_RAIL_SEPARATE) and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
         else None
     )
     hole_geoms = [Point(cable_center).buffer(CABLE_DIAMETER / 2.0, resolution=32)]
@@ -1394,6 +1770,7 @@ def process_large_part(name, poly, outdir, drain_z):
         all_frame_screws.extend(screws)
 
     base_meshes = []
+    rail_separate_meshes = []
     for piece, screws in zip(plate_pieces, piece_screws):
         mesh = extrude_components(piece, PLATE_THICKNESS, z0=0.0)
         if mesh is None:
@@ -1413,6 +1790,9 @@ def process_large_part(name, poly, outdir, drain_z):
             rail_piece = shapely.make_valid(rail_piece)
             mesh = _attach_rail(mesh, rail_piece)
         base_meshes.append(clean_mesh(mesh))
+
+    if LED_RAIL_SEPARATE:
+        rail_separate_meshes.extend(_separate_rail_meshes_for_pieces(plate, plate_pieces_2d))
 
     dowel_meshes = add_pin_holes_and_dowels(base_meshes, base_cut_lines)
 
@@ -1461,6 +1841,8 @@ def process_large_part(name, poly, outdir, drain_z):
 
     for i, mesh in enumerate(base_meshes, start=1):
         mesh.export(os.path.join(outdir, f"{name}_Baseplatte_{i}.obj"))
+    for i, rail in enumerate(rail_separate_meshes, start=1):
+        rail.export(os.path.join(outdir, f"{name}_Fuehrungsschiene_{i}.obj"))
     outer_counter = 0
     hole_counters = {}
     for item, mesh in frame_meshes:
@@ -1486,6 +1868,7 @@ def process_large_part(name, poly, outdir, drain_z):
           f"Rahmen={len(frame_meshes)} (max {max_frame:.1f} mm)  "
           f"Laschen={len(rib_meshes)}  "
           f"Stifte={len(dowel_meshes)}  "
+          f"Schienen={len(rail_separate_meshes)}  "
           f"dicht={all(m.is_watertight for _, m in frame_meshes) and all(m.is_watertight for m in base_meshes) and top.is_watertight}")
     return top_poly, {
         "base_pieces": len(base_meshes),
@@ -1625,6 +2008,8 @@ def main():
         frame, base = add_frame_screw_holes(frame, base, frame_screws)
         top, top_poly = build_top_plate(poly)
 
+        rail_separate = _build_separate_rail(plate_poly) if LED_RAIL_SEPARATE else None
+
         frame_path = os.path.join(outdir, f"{name}_Rahmen.obj")
         base_path = os.path.join(outdir, f"{name}_Baseplatte.obj")
         top_obj_path = os.path.join(outdir, f"{name}_Oberplatte.obj")
@@ -1633,6 +2018,8 @@ def main():
         base.export(base_path)
         top.export(top_obj_path)
         write_eps_polygons(top_eps_path, [top_poly])
+        if rail_separate is not None:
+            rail_separate.export(os.path.join(outdir, f"{name}_Fuehrungsschiene.obj"))
 
         off = part["global_offset"]
         combined_top_polys.append(affinity.translate(top_poly, off[0], off[1]))
@@ -1663,17 +2050,18 @@ def main():
     print("")
     print(f"Dateien geschrieben nach: {outdir}")
     print(f"  pro Teil: <name>_Rahmen.obj, <name>_Baseplatte.obj, "
-          f"<name>_Oberplatte.obj, <name>_Oberplatte.eps")
+          f"<name>_Oberplatte.obj, <name>_Oberplatte.eps, optional <name>_Fuehrungsschiene.obj")
     print(f"  grosse Teile: <name>_Baseplatte_1..N.obj, <name>_Rahmen_A.., "
-          f"<name>_Rahmenlasche_1.., <name>_Stift_1..")
+          f"<name>_Rahmenlasche_1.., <name>_Stift_1.., <name>_Fuehrungsschiene_1..")
     print(f"  Sammel-EPS: {os.path.basename(combined_eps_path)} ({combined_layout})")
     print(f"  Rahmen: Wandstaerke {WALL_THICKNESS} mm, Hoehe {FRAME_HEIGHT} mm, "
           f"Entwaesserung {DRAIN_DIAMETER} mm bei Z={drain_z:.1f} mm")
-    rail_text = (
-        f"Fuehrungsschiene {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
-        if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0
-        else ""
-    )
+    if LED_RAIL_ENABLED and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+        rail_text = f"Fuehrungsschiene eingebettet {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
+    elif LED_RAIL_SEPARATE and LED_RAIL_WIDTH > 0 and LED_RAIL_HEIGHT > 0:
+        rail_text = f"Fuehrungsschiene separat {LED_RAIL_WIDTH:g} x {LED_RAIL_HEIGHT:g} mm, "
+    else:
+        rail_text = ""
     print(f"  Baseplatte: Dicke {PLATE_THICKNESS} mm, Offset {PLATE_OFFSET} mm, "
           f"{rail_text}Kabel {CABLE_DIAMETER} mm bei {CABLE_FROM_TOP} mm von oben, "
           f"Wandloecher {SCREW_DIAMETER} mm")
